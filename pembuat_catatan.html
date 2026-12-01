@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TaxFormatter V27.1 - Ultimate Parser</title>
+    <title>TaxFormatter V27.2 - Ultimate Parser</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
@@ -40,9 +40,9 @@
                 </div>
                 <div>
                     <h1 class="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-                        TaxFormatter <span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">V27.1 Ultimate</span>
+                        TaxFormatter <span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">V27.2 Ultimate</span>
                     </h1>
-                    <p class="text-xs text-slate-400">Triple Engine + Smart Number & Auto Line Repair</p>
+                    <p class="text-xs text-slate-400">Triple Engine + Smart Number & Record Stitcher</p>
                 </div>
             </div>
         </div>
@@ -230,26 +230,29 @@
                 if (dateVal) document.getElementById('notaDate').value = dateVal;
                 
                 currentItems = [];
-                let prodMatch = rawText.match(/SubTotal([\s\S]*?)(?:Nilai Tagihan|Total Harga|Pembayaran melalui)/i) || rawText.match(/Subtotal([\s\S]*)/i);
+                let prodMatch = rawText.match(/Sub\s*Total([\s\S]*?)(?:Nilai Tagihan|Total Harga|Grand Total|Pembayaran melalui|Catatan\s*:|PEMBELI|$)/i);
                 let prodString = prodMatch ? prodMatch[1].trim() : rawText.trim();
                 
-                prodString = prodString.replace(/(Nama Produk|Orderan|Btl\/Pcs|Diskon|Harga Jual|Cek Stok|SubTotal|No\s*Kode\s*Nama Barang\s*Harga\s*Jumlah\s*Subtotal)/gi, '').trim();
+                // Bersihkan header tabel & baris ringkasan jumlah dus di paling bawah
+                prodString = prodString.replace(/(Nama Produk|Orderan|Btl\/Pcs|Diskon|Harga Jual|Cek Stok|Sub\s*Total|No\s+Kode\s+Nama Barang\s+Harga\s+Jumlah\s+Subtotal)/gi, '').trim();
+                prodString = prodString.replace(/\n\s*\d+\s+(?:Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)\s*$/i, '').trim();
                 
-                // LEM OTOMATIS: Merekatkan kembali baris diskon/harga yang terpisah karena enter
-                prodString = prodString.replace(/\n\s*(\d+\s+(?:Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter))/gi, " $1");
-                prodString = prodString.replace(/\n\s*(\d+(?:\.\d+)?\s*%)/g, " $1");
-                prodString = prodString.replace(/\n\s*(%\s*[\d.,]+)/g, " $1");
+                // RECORD STITCHER:
+                // 1. Jika nomor urut & kode barang terpisah enter ("2\nP179"), gabungkan dulu
+                prodString = prodString.replace(/(?:^|\n)\s*(\d{1,3})\s*\n+\s*([A-Za-z]{1,4}\d{1,6}[A-Za-z0-9-]*)\b/g, '\n$1 $2');
+                // 2. Gabungkan semua baris terpotong (\n) yang BUKAN awal item baru (<No> <KodeBarang>)
+                prodString = prodString.replace(/\n+(?!\s*\d{1,3}\s+[A-Za-z]{1,4}\d{1,6}[A-Za-z0-9-]*\b)/g, ' ');
                 
-                let safeProdStr = prodString.replace(/(\.00)\s*(?=[A-Za-z0-9])/g, "$1\n");
+                let safeProdStr = prodString.replace(/(\.00)\s*(?=\d{1,3}\s+[A-Za-z]{1,4}\d{1,6})/g, "$1\n");
                 let lines = safeProdStr.split('\n');
                 let parsedCount = 0;
                 
                 for (let line of lines) {
-                    line = line.trim();
+                    line = line.replace(/\s+/g, ' ').trim();
                     if (!line) continue;
                     
-                    // ENGINE 1: Print Nota / DJOKO MOTOR Format (Mendukung titik & koma ribuan)
-                    let jejerMatch = line.match(/^(\d+)\s+([A-Za-z0-9-]+)\s+(.+?)\s+([\d.,]+)\s+(\d+)\s+(Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)\s+([\d.,]+)/i);
+                    // ENGINE 1: Format Print Nota / Tabular (No | Kode | Nama Barang | Harga | Qty Unit | Subtotal)
+                    let jejerMatch = line.match(/^(\d{1,3})\s+([A-Za-z]{1,4}\d{1,6}[A-Za-z0-9-]*)\s+(.+?)\s+([\d.,]+)\s+(\d+)\s*(Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)\s+([\d.,]+)$/i);
                     if (jejerMatch) {
                         let nameRaw = jejerMatch[3].trim();
                         let qtyRaw = parseInt(jejerMatch[5]);
@@ -262,13 +265,13 @@
                         continue;
                     }
 
-                    // ENGINE 2: Old Web Format 
+                    // ENGINE 2: Format Web Lama (dengan pcs & diskon %)
                     let pcsMatch = line.match(/(\d+)\s*pcs/i);
                     if (pcsMatch) {
                         let beforePcs = line.substring(0, pcsMatch.index).trim();
                         let pcs = parseInt(pcsMatch[1]);
                         
-                        const unitMatches = beforePcs.match(/(\d+)\s*(Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)/gi);
+                        const unitMatches = beforePcs.match(/(\d+)\s*(Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)\b/gi);
                         if (unitMatches) {
                             const lastUnitStr = unitMatches[unitMatches.length - 1];
                             const finalMatch = lastUnitStr.match(/(\d+)\s*(Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)/i);
@@ -278,18 +281,20 @@
                             const unitIdx = beforePcs.lastIndexOf(lastUnitStr);
                             let nameRaw = beforePcs.substring(0, unitIdx).trim();
 
-                            nameRaw = nameRaw.replace(/^\d+\s+/, '').trim();
+                            // Hapus nomor urut dan kode barang di awal jika ikut terbawa
+                            nameRaw = nameRaw.replace(/^\d{1,3}\s+[A-Za-z]{1,4}\d{1,6}[A-Za-z0-9-]*\s+/, '').replace(/^\d{1,3}\s+/, '').trim();
 
                             let { multiplier, sat } = processDrumLogic(nameRaw, unitRaw);
                             
                             let discMatch = line.match(/(\d+(?:\.\d+)?)\s*%/);
                             let hargaMatch = line.match(/%\s*([\d.,]+)/);
+                            let subMatch = line.match(/%\s*[\d.,]+\s+([\d.,]+)$/);
                             
                             if (hargaMatch) {
                                 let harga = parseSmartNumber(hargaMatch[1]);
                                 let disc = discMatch ? parseFloat(discMatch[1]) : 0;
                                 let gross = harga * pcs;
-                                let netto = Math.round((gross - (gross * disc / 100)) * 100) / 100;
+                                let netto = subMatch ? parseSmartNumber(subMatch[1]) : Math.round((gross - (gross * disc / 100)) * 100) / 100;
                                 
                                 currentItems.push({ name: nameRaw, qtyRaw, multiplier, qtyTotal: qtyRaw * multiplier, sat, netto: netto });
                                 parsedCount++;
@@ -299,9 +304,9 @@
                     }
                 }
                 
-                // ENGINE 3: New Web Format
+                // ENGINE 3: Format Web Baru Tanpa Spasi Pemisah Sel
                 if (parsedCount === 0) {
-                    const gridRegex = /(\d+)([A-Za-z0-9]+?)\s*(.+?)(?=\d{1,3}(?:[.,]\d{3})*|\d+)(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?)(\d+)\s*(Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)\s*([\d.,]+)/gi;
+                    const gridRegex = /\b(\d{1,3})([A-Za-z]{1,4}\d{1,6})\s*(.+?)(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))(\d+)\s*(Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)\s*([\d.,]+)\b/gi;
                     const matches = [...prodString.matchAll(gridRegex)];
                     
                     for (const match of matches) {
@@ -318,7 +323,7 @@
                 
                 renderCart();
                 if (currentItems.length === 0) {
-                    showPopup('Gagal', 'Tidak ada format barang (Format Baru/Lama/DJOKO) yang cocok.', false);
+                    showPopup('Gagal', 'Tidak ada format barang (Format Baru/Lama/Print Nota) yang cocok.', false);
                 } else {
                     showPopup('Berhasil!', `Berhasil mengekstrak ${currentItems.length} produk.`, true);
                 }
