@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TaxFormatter V27.2 - Ultimate Parser</title>
+    <title>TaxFormatter V27.4 - Ultimate Parser</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
@@ -40,9 +40,9 @@
                 </div>
                 <div>
                     <h1 class="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-                        TaxFormatter <span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">V27.2 Ultimate</span>
+                        TaxFormatter <span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">V27.4 Ultimate</span>
                     </h1>
-                    <p class="text-xs text-slate-400">Triple Engine + Smart Number & Record Stitcher</p>
+                    <p class="text-xs text-slate-400">Triple Engine + Full Unit Support (Dus, Drum, Pail)</p>
                 </div>
             </div>
         </div>
@@ -140,7 +140,6 @@
             return new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(num);
         }
 
-        // SMART PARSER: Mendukung format ribuan titik (7.479.990 / 309.132) & ribuan koma (7,479,990.00)
         function parseSmartNumber(str) {
             if (!str) return 0;
             let s = String(str).trim();
@@ -207,12 +206,19 @@
             return { multiplier, sat };
         }
 
+        function computeFallbackNetto(nameRaw, hargaRaw, qtyRaw) {
+            if (hargaRaw <= 0 || qtyRaw <= 0) return 0;
+            const packMatch = nameRaw.match(/(\d+)\s*x\s*\d+(?:[.,]\d+)?\s*(?:L|ML|KG|GR)?\b/i);
+            const packCount = packMatch ? parseInt(packMatch[1]) : 1;
+            return Math.round(hargaRaw * packCount * qtyRaw * 100) / 100;
+        }
+
         function parseData() {
             try {
                 const rawText = document.getElementById('rawInput').value;
                 if (!rawText.trim()) return showPopup('Kosong', 'Tempel teks nota!', false);
                 
-                const cvMatch = rawText.match(/Dikirim ke:\s*(.+?)(?=\n|Alamat:|$)/i) || rawText.match(/Kepada\s*:\s*(.+?)\n/i);
+                const cvMatch = rawText.match(/Dikirim ke:\s*(.+?)(?=\n|Alamat:|$)/i) || rawText.match(/Kepada\s*:\s*(.+?)(?=\n|Alamat:|$)/i);
                 if (cvMatch) document.getElementById('outletName').value = cvMatch[1].trim();
                 
                 const notaMatch = rawText.match(/Nota Penjualan:\s*([A-Za-z0-9]+)/i) || rawText.match(/No:\s*([A-Za-z0-9]+)/i);
@@ -233,17 +239,20 @@
                 let prodMatch = rawText.match(/Sub\s*Total([\s\S]*?)(?:Nilai Tagihan|Total Harga|Grand Total|Pembayaran melalui|Catatan\s*:|PEMBELI|$)/i);
                 let prodString = prodMatch ? prodMatch[1].trim() : rawText.trim();
                 
-                // Bersihkan header tabel & baris ringkasan jumlah dus di paling bawah
+                // Bersihkan header tabel
                 prodString = prodString.replace(/(Nama Produk|Orderan|Btl\/Pcs|Diskon|Harga Jual|Cek Stok|Sub\s*Total|No\s+Kode\s+Nama Barang\s+Harga\s+Jumlah\s+Subtotal)/gi, '').trim();
-                prodString = prodString.replace(/\n\s*\d+\s+(?:Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)\s*$/i, '').trim();
                 
-                // RECORD STITCHER:
-                // 1. Jika nomor urut & kode barang terpisah enter ("2\nP179"), gabungkan dulu
-                prodString = prodString.replace(/(?:^|\n)\s*(\d{1,3})\s*\n+\s*([A-Za-z]{1,4}\d{1,6}[A-Za-z0-9-]*)\b/g, '\n$1 $2');
-                // 2. Gabungkan semua baris terpotong (\n) yang BUKAN awal item baru (<No> <KodeBarang>)
-                prodString = prodString.replace(/\n+(?!\s*\d{1,3}\s+[A-Za-z]{1,4}\d{1,6}[A-Za-z0-9-]*\b)/g, ' ');
+                // Bersihkan baris ringkasan satu maupun multi-satuan di paling bawah (contoh: "132 Dus" atau "392 Dus + 2 Pail")
+                prodString = prodString.replace(
+                    /(?:^|\n)\s*[\d.,]+\s+(?:Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)(?:\s*\+\s*[\d.,]+\s+(?:Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter))*\s*$/i,
+                    ''
+                ).trim();
                 
-                let safeProdStr = prodString.replace(/(\.00)\s*(?=\d{1,3}\s+[A-Za-z]{1,4}\d{1,6})/g, "$1\n");
+                // RECORD STITCHER
+                prodString = prodString.replace(/(?:^|\n)\s*(\d{1,3})\s*\n+\s*([A-Za-z][A-Za-z0-9-]*)/g, '\n$1 $2');
+                prodString = prodString.replace(/\n+(?!\s*\d{1,3}\s+[A-Za-z])/g, ' ');
+                
+                let safeProdStr = prodString.replace(/(\.00)\s*(?=\d{1,3}\s+[A-Za-z])/g, "$1\n");
                 let lines = safeProdStr.split('\n');
                 let parsedCount = 0;
                 
@@ -251,13 +260,18 @@
                     line = line.replace(/\s+/g, ' ').trim();
                     if (!line) continue;
                     
-                    // ENGINE 1: Format Print Nota / Tabular (No | Kode | Nama Barang | Harga | Qty Unit | Subtotal)
-                    let jejerMatch = line.match(/^(\d{1,3})\s+([A-Za-z]{1,4}\d{1,6}[A-Za-z0-9-]*)\s+(.+?)\s+([\d.,]+)\s+(\d+)\s*(Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)\s+([\d.,]+)$/i);
+                    // ENGINE 1: Format Print Nota / Smart Collector (Dus, Drum, Pail, dll.)
+                    let jejerMatch = line.match(/^(\d{1,3})\s+(?:([A-Za-z]{1,4}\d{1,6}[A-Za-z0-9-]*)\s+)?(.+?)\s+([\d.,]+)\s+(\d+)\s*(Dus|Drum|Pail|Karton|Box|Pcs|Botol|Kaleng|Liter)\s+([\d.,]+)$/i);
                     if (jejerMatch) {
                         let nameRaw = jejerMatch[3].trim();
+                        let hargaRaw = parseSmartNumber(jejerMatch[4]);
                         let qtyRaw = parseInt(jejerMatch[5]);
                         let unitRaw = jejerMatch[6];
                         let nettoRaw = parseSmartNumber(jejerMatch[7]);
+
+                        if (nettoRaw === 0 && hargaRaw > 0) {
+                            nettoRaw = computeFallbackNetto(nameRaw, hargaRaw, qtyRaw);
+                        }
                         
                         let { multiplier, sat } = processDrumLogic(nameRaw, unitRaw);
                         currentItems.push({ name: nameRaw, qtyRaw, multiplier, qtyTotal: qtyRaw * multiplier, sat, netto: nettoRaw });
@@ -265,8 +279,8 @@
                         continue;
                     }
 
-                    // ENGINE 2: Format Web Lama (dengan pcs & diskon %)
-                    let pcsMatch = line.match(/(\d+)\s*pcs/i);
+                    // ENGINE 2: Format Web Lama (mendukung kolom Btl/Pcs berupa pcs, Pail, Kaleng, Drum, dll.)
+                    let pcsMatch = line.match(/(\d+)\s*(?:pcs|btl|botol|kaleng|pail|drum|liter|dus)\s+[\d.,]+\s*%/i);
                     if (pcsMatch) {
                         let beforePcs = line.substring(0, pcsMatch.index).trim();
                         let pcs = parseInt(pcsMatch[1]);
@@ -281,7 +295,6 @@
                             const unitIdx = beforePcs.lastIndexOf(lastUnitStr);
                             let nameRaw = beforePcs.substring(0, unitIdx).trim();
 
-                            // Hapus nomor urut dan kode barang di awal jika ikut terbawa
                             nameRaw = nameRaw.replace(/^\d{1,3}\s+[A-Za-z]{1,4}\d{1,6}[A-Za-z0-9-]*\s+/, '').replace(/^\d{1,3}\s+/, '').trim();
 
                             let { multiplier, sat } = processDrumLogic(nameRaw, unitRaw);
